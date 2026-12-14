@@ -965,7 +965,7 @@ window.addEventListener('keydown',e=>{if(!v.hidden&&e.key==='Escape')close()});
 const toggle=document.querySelector('#sound703');
 let ctx,bus,music,fx,muted=false,step=0,when=0,timer,last=-100;
 try{muted=localStorage.getItem('sound703')==='off'}catch{}
-const paint=()=>{toggle.textContent=muted?'♪̸ 关':'♫';toggle.setAttribute('aria-label',muted?'开启音乐与音效':'关闭音乐与音效');toggle.setAttribute('aria-pressed',String(!muted))};
+const paint=()=>{toggle.textContent=muted?'♪̸ 关':(!ctx||ctx.state!=='running'?'♫ 开启':'♫');toggle.setAttribute('aria-label',muted?'开启音乐与音效':'关闭音乐与音效');toggle.setAttribute('aria-pressed',String(!muted))};
 paint();
 function note(track,key,time,len,gain,soft=.017){
  const f=440*2**((key-69)/12);
@@ -1005,10 +1005,14 @@ function start(){
  music.connect(bus);fx.connect(bus);bus.connect(ctx.destination);
  timer=setInterval(schedule,110);
  }
- if(ctx.state!=='running')ctx.resume().then(schedule).catch(()=>{});
+ if(ctx.state!=='running'){
+ // Unlock Web Audio directly within the trusted touch/click event.
+ try{const buffer=ctx.createBuffer(1,1,ctx.sampleRate),source=ctx.createBufferSource();source.buffer=buffer;source.connect(ctx.destination);source.start(0);}catch(e){}
+ ctx.resume().then(()=>{paint();schedule()}).catch(()=>{});
+ }else schedule();
 }
 function sound(keys,len=.46,spacing=.075){
- if(!ctx||muted||document.hidden)return;
+ if(!ctx||ctx.state!=='running'||muted||document.hidden)return;
  const t=ctx.currentTime;if(t-last<.09)return;last=t;
  const nowStep=(step-(when>t+.25?1:0)+128)%128;
  const chord=chords[Math.floor(nowStep/8)];
@@ -1033,11 +1037,13 @@ function play(t){
  else if(b.matches('#task'))sound([66,71],.38);
  else sound([74],.32);
 }
-document.addEventListener('pointerdown',e=>play(e.target),true);
-document.addEventListener('click',e=>{if(e.detail===0&&e.isTrusted)play(e.target)},true);
+document.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')play(e.target)},true);
+document.addEventListener('touchend',e=>{if(e.isTrusted&&!e.target.closest('#sound703'))start()}, {capture:true,passive:true});
+document.addEventListener('click',e=>{if(e.isTrusted)play(e.target)},true);
+window.addEventListener('pageshow',()=>{if(ctx&&!muted)start()});
 document.addEventListener('pointerup',e=>{if(e.target.closest('.lip,#vStick,#plane703,#task'))sound([74,78,81],.52,.085)},true);
 toggle.onclick=()=>{
- muted=!muted;paint();try{localStorage.setItem('sound703',muted?'off':'on')}catch{}
+ muted=(!muted&&ctx&&ctx.state==='running');paint();try{localStorage.setItem('sound703',muted?'off':'on')}catch{}
  if(!muted)start();
  if(ctx){bus.gain.setTargetAtTime(muted?0:1,ctx.currentTime,.018);if(!muted)sound([69,74])}
 };
